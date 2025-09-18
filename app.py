@@ -6,6 +6,8 @@ from azure.core.credentials import AzureKeyCredential
 from azure.ai.formrecognizer import DocumentAnalysisClient
 import fitz  # PyMuPDF
 from PIL import Image, ImageTk
+import json # For saving Azure DI results
+import os # For path manipulation
 
 class PDFComparatorApp:
     def __init__(self, root):
@@ -18,9 +20,6 @@ class PDFComparatorApp:
         self.root.grid_columnconfigure(0, weight=4) # 左側區塊佔用 80% 寬度
         self.root.grid_columnconfigure(1, weight=1) # 右側區塊佔用 20% 寬度
 
-        self.pdf1_label_text = tk.StringVar(value="點擊選擇第一個 PDF")
-        self.pdf2_label_text = tk.StringVar(value="點擊選擇第二個 PDF")
-
         # --- 左側主區塊 ---
         left_frame = ttk.Frame(self.root, padding="10")
         left_frame.grid(row=0, column=0, sticky="nsew")
@@ -28,12 +27,34 @@ class PDFComparatorApp:
         left_frame.grid_columnconfigure(0, weight=1) # 第一個 PDF 區域
         left_frame.grid_columnconfigure(1, weight=1) # 第二個 PDF 區域
 
+        self.pdf1_label_text = tk.StringVar(value="點擊選擇第一個 PDF")
+        self.pdf2_label_text = tk.StringVar(value="點擊選擇第二個 PDF")
+
+        # Hardcoded PDF paths for testing
+        self.pdf1_path = "D:/WorkingArea/56_DiffPDF/P3-RD-190346_VER.B_ACXP,ACCP(ACDL)_CA526375U-Q2(ED850 2.0C)_CELL_WITH BR_20241025.pdf"
+        self.pdf2_path = "D:/WorkingArea/56_DiffPDF/P3-RD-190346_VER.D_ACXP,ACCP(ACDL)_CA526375U-Q2(ED850 2.0C)_CELL_WITH BREAKER_250429_20~30SOC.pdf"
+
         self.current_page1 = 0
         self.current_page2 = 0
         self.pdf_doc1 = None
         self.pdf_doc2 = None
         self.photo_image1 = None # To prevent garbage collection
         self.photo_image2 = None # To prevent garbage collection
+        self.canvas1 = None # Initialize canvas1
+        self.canvas2 = None # Initialize canvas2
+
+        # Load PDFs immediately for testing
+        try:
+            self.pdf_doc1 = fitz.open(self.pdf1_path)
+            self.pdf1_label_text.set(f"已載入 PDF 1: {os.path.basename(self.pdf1_path)} (頁數: {len(self.pdf_doc1)})")
+            self.pdf_doc2 = fitz.open(self.pdf2_path)
+            self.pdf2_label_text.set(f"已載入 PDF 2: {os.path.basename(self.pdf2_path)} (頁數: {len(self.pdf_doc2)})")
+        except Exception as e:
+            messagebox.showerror("錯誤", f"無法自動載入預設 PDF 檔案: {e}")
+            self.pdf1_path = None
+            self.pdf2_path = None
+
+
 
         # 左側第一個 PDF 區域
         pdf_area_1 = ttk.Frame(left_frame, relief="sunken", borderwidth=2)
@@ -53,6 +74,12 @@ class PDFComparatorApp:
         self.canvas2.bind('<Button-1>', lambda event: self._browse_file(2))
         self.label2_placeholder = ttk.Label(self.canvas2, textvariable=self.pdf2_label_text, anchor="center")
         self.label2_placeholder.place(relx=0.5, rely=0.5, anchor="center")
+
+        # Display PDFs after canvases are created
+        if self.pdf_doc1:
+            self._display_pdf_page(1, self.current_page1)
+        if self.pdf_doc2:
+            self._display_pdf_page(2, self.current_page2)
 
         # --- 右側功能區塊 ---
         right_frame = ttk.Frame(self.root, padding="10")
@@ -163,12 +190,9 @@ class PDFComparatorApp:
                     # Scale polygon points to canvas coordinates
                     
                     # We need min/max x and y to draw a rectangle
-                    x_coords = [polygon[i] for i in range(0, len(polygon), 2)]
-                    y_coords = [polygon[i+1] for i in range(0, len(polygon), 2)]
+                    x_coords = [p['x'] for p in polygon]
+                    y_coords = [p['y'] for p in polygon]
                     
-                    print(f"DEBUG: polygon={polygon}")
-                    print(f"DEBUG: x_coords={x_coords}, y_coords={y_coords}, scale={scale}")
-
                     min_x = min(x_coords) * scale
                     max_x = max(x_coords) * scale
                     min_y = min(y_coords) * scale
@@ -185,40 +209,52 @@ class PDFComparatorApp:
                         outline="red", width=2
                     )
 
-    def _analyze_pdf_with_azure(self, pdf_path):
-        try:
-            document_analysis_client = DocumentAnalysisClient(
-                endpoint=config.AZURE_DI_ENDPOINT, credential=AzureKeyCredential(config.AZURE_DI_KEY)
-            )
-            with open(pdf_path, "rb") as f:
-                poller = document_analysis_client.begin_analyze_document(
-                    "prebuilt-document", document=f
-                )
-            result = poller.result()
-            return result
-        except Exception as e:
-            messagebox.showerror("Azure DI 錯誤", f"分析 PDF 失敗: {pdf_path}\n錯誤: {e}")
-            return None
-
     def _start_comparison(self):
         if not self.pdf1_path or not self.pdf2_path:
             messagebox.showwarning("警告", "請先選擇兩個 PDF 檔案。")
             return
 
-        messagebox.showinfo("進度", "正在分析第一個 PDF 檔案，請稍候...")
-        result1 = self._analyze_pdf_with_azure(self.pdf1_path)
-        if not result1:
+        messagebox.showinfo("進度", "正在載入預存的 Azure DI 結果 JSON 檔案...")
+        
+        json_filename1 = os.path.splitext(os.path.basename(self.pdf1_path))[0] + "_azure_di_result.json"
+        json_filename2 = os.path.splitext(os.path.basename(self.pdf2_path))[0] + "_azure_di_result.json"
+
+        try:
+            with open(json_filename1, "r", encoding="utf-8") as f:
+                json_data1 = json.load(f)
+            with open(json_filename2, "r", encoding="utf-8") as f:
+                json_data2 = json.load(f)
+        except FileNotFoundError:
+            messagebox.showerror("錯誤", "找不到預存的 JSON 檔案。請確認檔案是否存在於應用程式目錄中。")
+            return
+        except Exception as e:
+            messagebox.showerror("錯誤", f"載入 JSON 檔案失敗: {e}")
             return
 
-        messagebox.showinfo("進度", "正在分析第二個 PDF 檔案，請稍候...")
-        result2 = self._analyze_pdf_with_azure(self.pdf2_path)
-        if not result2:
-            return
+        # Create mock AnalyzeResult objects from JSON data
+        # This is a simplified structure to match what _compare_documents expects
+        class MockWord:
+            def __init__(self, content, polygon):
+                self.content = content
+                self.polygon = polygon
 
-        self.azure_result1 = result1
-        self.azure_result2 = result2
-        messagebox.showinfo("完成", "兩個 PDF 檔案已成功透過 Azure Document Intelligence 分析。")
-        print("Azure 分析結果已儲存。")
+        class MockPage:
+            def __init__(self, words_data):
+                self.words = [MockWord(w['content'], w['polygon']) for w in words_data]
+
+        class MockAnalyzeResult:
+            def __init__(self, pages_data):
+                self.pages = [MockPage(p['words']) for p in pages_data]
+            
+            def to_dict(self): # Add to_dict for compatibility if needed later
+                return {"pages": [{"words": [{"content": w.content, "polygon": w.polygon} for w in p.words]} for p in self.pages]}
+
+        # Assuming the JSON structure directly contains 'pages' with 'words' and 'polygon'
+        # This might need adjustment based on the actual saved JSON structure
+        self.azure_result1 = MockAnalyzeResult(json_data1['pages'])
+        self.azure_result2 = MockAnalyzeResult(json_data2['pages'])
+
+        messagebox.showinfo("完成", "已成功載入預存的 Azure Document Intelligence 結果。")
         
         # Perform comparison
         self.differences = self._compare_documents(self.azure_result1, self.azure_result2)

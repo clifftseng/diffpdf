@@ -1,0 +1,21 @@
+幫我用python開發一個具有GUI的APP，內容如下:                                                                    
+    目的:用戶會分別拖拉兩份PDF進來，透過Azure Document Intelligent的處理後，標示頁面不同處。                       
+    1.GUI可縮放大小                                                                                                
+    2.GUI共兩大區塊: 左區塊分為垂直左右兩小塊，可以讓用戶拖拉PDF進來。右區塊是功能區，目前功能有:開始比較、上下頁  
+    3.使用者拖拉檔案後，按下開始比較，程式會把兩份PDF分別拋向Azure DI功能並取回兩個JSON,                           
+    JSON內容基本上有描繪所有細節與座標，我們可之後細看，然後把差異處，按照座標框出來，可以用上下頁看不同頁面
+
+
+
+    目錄下有兩個檔案可以參考:
+    1.config.py內容含有與Azure document intelligent的endpoint與key
+    2.azure_ai_test.py: 這是之前寫可以與Azure document intelligent的sample code
+
+
+    我們分階段進行，
+    1.首先先單純的按照需求創造GUI
+    2.讓GUI可以拖拉文件並且顯示
+    3.讓文件可以與Azure連線並取得結果
+    4.讓差異顯示在文件區塊中
+
+    首先執行第一階段 
